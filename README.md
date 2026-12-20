@@ -1,84 +1,248 @@
+[README.md](https://github.com/user-attachments/files/36605886/README.md)
 # ReCircuit
 
-Student-to-student hardware resale. Don't scrap it. Recircuit it.
+**Don't scrap it. ReCircuit it.**
 
-## Setup
+A student-to-student marketplace for reusable electronic components and engineering project hardware, built with the MERN stack.
 
-Requires Node.js 20.19+ or 22.12+, npm, and an accessible MongoDB instance.
+`MongoDB` · `Express.js` · `React` · `Node.js`
 
-1. Copy `client/.env.example` to `client/.env` and `server/.env.example` to `server/.env`.
-2. Set `MONGODB_URI` to your MongoDB connection string. Set `JWT_SECRET` to a unique, cryptographically random secret of at least 32 bytes (for example, generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`). Never use the example value in deployment.
-3. Set `CLIENT_URL` to the exact frontend origin, without a trailing slash. It must be HTTPS in production. Configure `VITE_API_URL` to the backend origin. Production requires HTTPS and a same-site frontend and API for the `SameSite=Lax` secure cookie.
-4. Run `npm install` in both `client` and `server`, then run `npm run dev` in each directory. The API waits for MongoDB before listening.
-5. Open the URL printed by Vite. `GET http://localhost:5000/api/health` reports server and database status.
+Developed by **Devendra Chaudhari** for the Frigga Cloud Labs Software Developer Internship assessment.
 
-Authentication uses an HTTP-only cookie. State-changing API requests require the configured `Origin` and `X-Requested-With: ReCircuit` header. Login and registration are rate-limited in memory, per server instance. Logout clears the browser cookie; an already copied JWT remains valid until its seven-day expiry. Use a shared rate-limit store and session revocation if deploying across instances or requiring immediate token invalidation.
+## 1. Problem statement
 
-## Hardware listings
+Engineering students frequently purchase electronic components for academic projects and leave them unused after completion. Other students may need the same hardware but face unnecessary expenses buying new components. ReCircuit connects these students through a campus-oriented marketplace, making hardware reuse more accessible and encouraging reduced electronic waste.
 
-Authenticated students can create and edit listings at `/sell` and `/my-listings`. Product APIs are `POST /api/products`, `GET /api/products/mine`, `GET /api/products/:id`, `PUT /api/products/:id`, and `DELETE /api/products/:id`. Create and update accept multipart form data; updates include a JSON `retainedImages` array of existing image paths. The server derives the seller, college, city, status, and savings rather than trusting submitted values. Selling price must be positive and no greater than the original price; prices accept up to two decimal places.
+## 2. Features
 
-Images are optional. Up to five JPEG, PNG, or WebP files of at most 5 MB each are decoded, checked, and re-encoded as WebP. When Cloudinary is configured, new uploads go to Cloudinary; without credentials, development uses `server/uploads/`. Production requires Cloudinary credentials. Older local image paths remain supported, but local files require persistent storage and backups; migrate any legacy local files before deploying to an ephemeral server. Image upload handling uses memory, so deployments should also enforce request concurrency and resource limits.
+- Student registration, login and authenticated sessions.
+- Create and manage hardware listings with product photographs, condition, specifications and pricing.
+- Browse, search, sort and filter the marketplace.
+- View detailed product information, public seller profiles and related products.
+- Submit fixed-price purchase requests or negotiate through offers and counteroffers.
+- Reserve hardware atomically when an offer is accepted, preventing competing acceptances.
+- Coordinate campus pickup and independently confirm the physical exchange.
+- Mutually cancel incomplete transactions and release reservations.
+- View purchase and sales history, listing statistics, active offers, recent activity, money saved and money recovered.
+- Seed a demonstration catalogue for evaluation.
 
-To independently verify access and upload validation, create two student accounts, create a listing with a valid image as the first, and attempt its update and deletion as the second (both should return 403). Try creating a listing without a session (401), with a selling price above the original (400), with six images or a file over 5 MB (400), and with a text file declared as `image/png` (400). Edit and delete the listing as its owner, then verify its uploaded image URL returns 404. Send the configured `Origin` and `X-Requested-With: ReCircuit` headers with state-changing API requests.
+## 3. Technology stack
 
-## Marketplace
+| Layer | Technology |
+| --- | --- |
+| Frontend | React, Vite, Tailwind CSS |
+| Backend | Node.js, Express.js |
+| Database | MongoDB Atlas, Mongoose |
+| Authentication | JWT, HTTP-only cookies, bcrypt |
+| Image handling | Multer, server-side image validation |
+| Version control | Git, GitHub |
 
-`GET /api/products` returns available listings with pagination and supports `search`, `category`, `condition`, `college`, `city`, `minPrice`, `maxPrice`, `sort`, `page`, and `limit`. Sort values are `newest`, `price_asc`, `price_desc`, and `savings`. The marketplace keeps these filters in the URL. Search matches literal text in the name, brand/model, and description; the substring search may scan matching products as the catalog grows. Product detail pages show public seller information and related available listings. Authenticated students can send offers and fixed-price purchase requests.
+Cloudinary is the intended production image storage provider. Verify that the integration and migration are complete before treating it as deployed. Vercel and Render are proposed frontend and backend hosting platforms respectively.
 
+## 4. System architecture
 
-## Offers and reservations
+```mermaid
+flowchart LR
+    U[Student browser] --> R[React frontend]
+    R -->|REST API / session cookie| E[Express backend]
+    E --> M[Authentication and validation]
+    M --> L[Business logic]
+    L --> D[(MongoDB Atlas via Mongoose)]
+    L --> I[Image storage]
+    I -->|Product images| R
+```
 
-Offers require MongoDB transactions, so MongoDB must run as a replica set (MongoDB Atlas supports transactions). A standalone local MongoDB server cannot process offer actions. Buyers can send one active offer per product, withdraw it, or respond to a seller counteroffer; sellers can accept or reject pending offers and counter negotiable listings. Accepting an offer atomically reserves the product and stores the agreed price. Other outstanding offers remain visible but cannot be accepted after the product is reserved. Reservations do not expire automatically; reserved and sold listings cannot be edited or deleted. No payment, delivery, or messaging system is included.
+The React frontend communicates with Express through REST APIs. The backend validates requests, enforces permissions and manages business rules. Mongoose provides database access, while MongoDB transactions protect operations that must update multiple records consistently. Image storage is handled separately from product metadata.
 
+## 5. Marketplace workflow
 
-## Transactions and dashboard
+```mermaid
+flowchart TD
+    A[Register or log in] --> B{Buy or sell}
+    B -->|Sell| C[Create hardware listing]
+    C --> D[Marketplace]
+    B -->|Buy| D
+    D --> E[View product and submit request or offer]
+    E --> F{Seller decision}
+    F -->|Reject| G[Offer closed]
+    F -->|Counter| H{Buyer decision}
+    H -->|Reject| G
+    H -->|Accept| I[Atomically reserve product and create transaction]
+    F -->|Accept| I
+    I --> J[Agree on campus pickup]
+    J --> K{Exchange outcome}
+    K -->|Both confirm| L[Complete transaction and mark sold]
+    K -->|Mutual cancellation| M[Release reservation]
+    M --> D
+    L --> N[Update dashboard and history]
+```
 
-Accepting an offer atomically creates an active transaction and reserves the product. Either participant can propose a campus location and future pickup time; both must agree before independently confirming the exchange. The product becomes sold only when both confirm. Either participant can request cancellation, which takes effect only when the other agrees; the reserved listing is then made available again. A participant can revoke their own pending cancellation request. These operations require MongoDB transactions and therefore a replica set or Atlas.
+ReCircuit supports both fixed-price requests and negotiation. Payment and physical exchange take place outside the platform; the application coordinates and records the transaction rather than processing payment.
 
-The dashboard totals completed transactions only. Money saved is the original product price at acceptance less the final agreed price, floored at zero; money recovered is the final agreed price. History shows the latest 50 completed purchases and sales, while totals include all completed transactions.
+## 6. Database design
 
+| Model | Responsibility |
+| --- | --- |
+| User | Student identity, credentials and public profile |
+| Product | Seller reference, hardware details, images, prices and availability |
+| Offer | Product, buyer and seller references, negotiation and offer status |
+| Transaction | Accepted offer, participants, agreed price, pickup and exchange confirmations |
 
-## Demo seed
+A user can create multiple listings and submit multiple offers. A product can receive multiple offers, but only one competing acceptance can reserve it at a time. An accepted offer creates its associated transaction atomically. Product availability transitions from Available to Reserved, then to Sold after both participants confirm; mutual cancellation restores availability.
 
-From `server`, run `npm run seed` using your existing MongoDB and DNS settings. The script inserts five fictional student accounts and 20 clearly labeled demo listings. Demo accounts have randomly generated unknown passwords and cannot be used to log in. Listings are fictional and their photos are representative, not photos of items for sale. The first run requires internet access to download the images. Existing demo records are left unchanged on later runs; the script stops on conflicting IDs or email addresses rather than overwriting them. New demo images follow the configured storage backend. Existing local demo images remain in `server/uploads/` until migrated; that folder is ignored by Git and should be backed up with the database.
+## 7. Project structure
 
-### Image attribution
+```text
+ReCircuit/
+├── client/          # React frontend
+├── server/          # Express backend and database integration
+│   └── src/
+│       ├── config/  # Database and environment configuration
+│       ├── models/  # Mongoose models
+│       ├── app.js   # Express application
+│       └── index.js # Backend startup
+├── .gitignore
+└── README.md
+```
 
-Images are sourced from Wikimedia Commons. They are resized where necessary and re-encoded as WebP; the following links identify each original, author, and license. Some photographs show the component within a project or alongside other components.
+This is a simplified structure showing the known project components.
 
-| Demo listing | Original image and author | License |
+## 8. Installation and setup
+
+### Prerequisites
+
+- Node.js and npm
+- Git
+- MongoDB Atlas or another MongoDB replica set (required for transactional workflows)
+
+Clone this repository using its GitHub clone URL, then open the project root in a terminal.
+
+### Backend
+
+```bash
+cd server
+npm install
+```
+
+Create `server/.env` using the project's environment example, if present. The following illustrates the core configuration; use the exact variable names required by the current codebase.
+
+```dotenv
+PORT=5000
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>/<database>
+JWT_SECRET=<strong-random-secret>
+# Optional DNS override if required by your network:
+DNS_SERVERS=8.8.8.8,8.8.4.4
+# Required only when Cloudinary storage is enabled:
+CLOUDINARY_CLOUD_NAME=
+CLOUDINARY_API_KEY=
+CLOUDINARY_API_SECRET=
+```
+
+Configure Atlas network access for the machine or hosting service running the backend. Never commit real credentials or `.env` files.
+
+```bash
+npm run dev
+```
+
+### Frontend
+
+Open a separate terminal from the project root:
+
+```bash
+cd client
+npm install
+npm run dev
+```
+
+Open the URL printed by Vite (normally `http://localhost:5173`). The backend normally listens on port `5000`. For deployment, configure the frontend API URL, allowed origins and cookie settings according to the actual environment configuration.
+
+### Demo data
+
+The demonstration catalogue contains sample hardware listings. If the seed command is present in `server/package.json`, run the following from the server directory against a database intended for demonstration:
+
+```bash
+npm run seed
+```
+
+Use fictional accounts and clearly identified demo listings. Include only images that may legally be redistributed, with attribution where required. Ensure demo images are accessible from the deployed backend or persistent image storage.
+
+### Production frontend build
+
+```bash
+cd client
+npm run build
+```
+
+## 9. Security and data integrity
+
+- Password hashing and HTTP-only JWT authentication cookies.
+- Protected routes, resource ownership checks and participant-level authorization.
+- Input validation, rate limiting and origin/custom-header CSRF checks.
+- Public seller responses exclude private credentials and email addresses.
+- Uploaded images are validated and re-encoded on the server.
+- Offer acceptance uses a MongoDB transaction and unique index to prevent multiple competing acceptances.
+- Reservation and transaction creation occur atomically.
+- Sold status requires independent confirmation from both buyer and seller.
+- Dashboard financial totals are calculated from completed transactions using recorded prices.
+
+## 10. Testing and verification
+
+The following summarizes reported development verification, rather than claiming a new independent audit of the repository.
+
+| Area | Reported result |
+| --- | --- |
+| Authentication and listing APIs | Passed isolated local MongoDB checks |
+| Marketplace and product details | Passed search, validation, privacy and ownership checks |
+| Offers and negotiation | Passed submission, counteroffer, rejection, withdrawal and authorization checks |
+| Concurrent acceptance | Exactly one of two competing acceptance attempts succeeded |
+| Transaction lifecycle | Passed completion, cancellation, authorization and duplicate prevention checks |
+| Dashboard | Passed completed-transaction calculations |
+| Frontend production build | Passed at reported development stages |
+| Atlas connectivity | Successful backend startup and user index initialization observed |
+
+Offer and transaction tests used an isolated MongoDB replica set. A read-only check of the configured database found no accepted offers missing transaction records at the time of verification. Browser interactions, including gallery controls and the full end-to-end workflow, were not separately verified in the reported tests.
+
+## 11. AI-assisted development — Code0 VS Code extension
+
+The assessment specifies the [Code0 extension by Frigga Cloud Labs](https://marketplace.visualstudio.com/items?itemName=frigga.code0). Code0 was installed and attempted during development, particularly for MongoDB Atlas startup diagnostics. Its planning workflow produced a diagnostic plan, but authentication and plan-approval issues prevented further confirmed execution.
+
+The following records the diagnostic work honestly, distinguishing Code0 involvement from independent checks and other AI assistance.
+
+| Activity | Code0 involvement | Independent verification and outcome |
 | --- | --- | --- |
-| Arduino UNO R3 | [Arduino Uno - R3.jpg](https://commons.wikimedia.org/wiki/File:Arduino_Uno_-_R3.jpg) — SparkFun Electronics from Boulder, USA | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
-| Arduino Nano | [Arduino Nano V3.0.JPG](https://commons.wikimedia.org/wiki/File:Arduino_Nano_V3.0.JPG) — Mauricio V. Genta | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |
-| Arduino Mega 2560 | [Arduino MEGA 2560 R3, front side.jpg](https://commons.wikimedia.org/wiki/File:Arduino_MEGA_2560_R3,_front_side.jpg) — Dsimic | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| Raspberry Pi 4 | [Raspberry Pi 4 B.png](https://commons.wikimedia.org/wiki/File:Raspberry_Pi_4_B.png) — Batocera Team | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |
-| ESP32 Development Board | [ESP32 Dev Board.jpg](https://commons.wikimedia.org/wiki/File:ESP32_Dev_Board.jpg) — Edwiyanto | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| ESP8266 NodeMCU | [NodeMCU DEVKIT 1.0.jpg](https://commons.wikimedia.org/wiki/File:NodeMCU_DEVKIT_1.0.jpg) — Vowstar | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| Ultrasonic Sensor HC-SR04 | [SparkFun HC-SR04 Ultrasonic-Sensor 13959-01a.jpg](https://commons.wikimedia.org/wiki/File:SparkFun_HC-SR04_Ultrasonic-Sensor_13959-01a.jpg) — SparkFun | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
-| DHT11 Temperature Sensor | [Dht11.jpg](https://commons.wikimedia.org/wiki/File:Dht11.jpg) — Edwiyanto | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| IR Sensor Module | [PIR-inexpensive.jpg](https://commons.wikimedia.org/wiki/File:PIR-inexpensive.jpg) — Lethalattraction | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| Soil Moisture Sensor | [Soil moisture sensor.JPG](https://commons.wikimedia.org/wiki/File:Soil_moisture_sensor.JPG) — Sealman | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| Servo Motor SG90 | [Tower Pro SG90 micro servo motor.jpg](https://commons.wikimedia.org/wiki/File:Tower_Pro_SG90_micro_servo_motor.jpg) — Suyash Dwivedi | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| L298N Motor Driver | [Módulo Driver de Motor Ponte H L298N (Vista Superior).png](https://commons.wikimedia.org/wiki/File:M%C3%B3dulo_Driver_de_Motor_Ponte_H_L298N_(Vista_Superior).png) — Luiz Augusto Souza de Mesquita | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |
-| Robotics Car Kit | [Line follower.jpg](https://commons.wikimedia.org/wiki/File:Line_follower.jpg) — Marcmccomb | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
-| Breadboard and Jumper Wires | [Breadboard connection.JPG](https://commons.wikimedia.org/wiki/File:Breadboard_connection.JPG) — Mbroemme5783 | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
-| LCD 16x2 Display | [16x2 Character LCD Display.jpg](https://commons.wikimedia.org/wiki/File:16x2_Character_LCD_Display.jpg) — oomlout | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
-| OLED Display Module | [MicroSD card connected to Arduino nano with OLED display.jpg](https://commons.wikimedia.org/wiki/File:MicroSD_card_connected_to_Arduino_nano_with_OLED_display.jpg) — Turbospok | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| Digital Multimeter | [Digital Multimeter.jpg](https://commons.wikimedia.org/wiki/File:Digital_Multimeter.jpg) — oomlout | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
-| Soldering Iron Kit | [Soldering iron and accessories.jpg](https://commons.wikimedia.org/wiki/File:Soldering_iron_and_accessories.jpg) — oomlout | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
-| RFID RC522 Module | [RFID-RC522 photo.jpg](https://commons.wikimedia.org/wiki/File:RFID-RC522_photo.jpg) — Giacomo Alessandroni | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| Arduino Starter Kit | [Kit Arduino 2016.jpg](https://commons.wikimedia.org/wiki/File:Kit_Arduino_2016.jpg) — BDaniel | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| Atlas startup investigation | Diagnostic planning was attempted; an Atlas startup diagnostics plan was produced | Backend startup and database configuration were inspected; the connection failure was isolated for further troubleshooting |
+| DNS resolution investigation | Related to the diagnostic effort; successful Code0 execution is not confirmed | Windows SRV lookup succeeded; Node's default SRV lookup failed; explicit Google DNS resolved SRV and TXT records |
+| Backend connection verification | Further Code0 execution was blocked; no successful Code0 code change is claimed | Backend logs eventually confirmed MongoDB connection, user index initialization and Express listening on port 5000 |
 
+Other AI-assisted development was performed using Codex. Its contributions are not attributed to Code0. Suggestions were checked through API tests, database operations and production builds as reported above.
 
-## Cloudinary setup and demo migration
+**Assessment limitation:** The available record does not establish three to five successfully completed Code0-assisted activities. Authentication and workflow blockers limited its confirmed use. Additional activities should be documented only if supported by actual extension history and independently verified outcomes.
 
-Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `server/.env` or the deployment environment. Keep the API secret server-side; do not place it in Vite variables or commit it. All three settings must be present together. Restart the backend after changing them. Production will refuse to start without them.
+## 12. Engineering challenges and solutions
 
-After configuring Cloudinary, run `npm run migrate:demo-images` from `server`. The migration targets only the 20 deterministic demo listings, verifies their local images, uploads with content-derived IDs and `overwrite: false`, checks CDN delivery, and updates references only if the listing has not changed concurrently. It is safe to rerun and retains the original local files. Migrated demo images can be shared, so they are not deleted automatically from Cloudinary when a listing is removed. The migration does not move other users’ local uploads; retain persistent storage for those files until they have been migrated separately.
+**MongoDB Atlas connectivity:** Node's default DNS resolution returned an SRV lookup error. Explicit DNS configuration enabled successful SRV and TXT lookups. Database startup was subsequently verified through successful connection and index initialization. The exact cause of the later server-selection failure was not conclusively established.
 
-## Render deployment
+**Concurrent purchases:** Multiple buyers can submit offers for the same hardware. MongoDB transactions and a unique index protect the reservation process from competing acceptance requests.
 
-The included `render.yaml` deploys the Vite frontend and Express API together as one web service. Render supplies `RENDER_EXTERNAL_URL`, which the server uses as the trusted origin unless `CLIENT_URL` is explicitly set. This keeps the frontend and API on the same origin for secure session cookies. For a custom domain, set `CLIENT_URL` to its exact HTTPS origin and access the application through that domain.
+**Transaction consistency:** Product reservation and transaction creation are atomic. Independent buyer and seller confirmations prevent premature completion, while mutual cancellation releases the reservation.
 
-Create a Render Blueprint from the repository and provide `MONGODB_URI`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in Render's environment settings. Render generates a fresh `JWT_SECRET`; keep these values out of Git. Configure MongoDB Atlas network access for Render's outbound addresses. Existing images still referenced by local `/uploads/` paths require a persistent disk or separate migration; the demo images migrated to Cloudinary do not. Render's free service can spin down during inactivity. Verify `/api/health`, sign-in, and a product image after deployment.
+## 13. Screenshots and demonstration
+
+The recommended demonstration covers the marketplace, product details, offer negotiation, campus exchange and student dashboard. Add actual screenshots or a recorded demonstration here before submission. Add a live deployment link only after verifying it works.
+
+## 14. Known limitations and future improvements
+
+- Reservations do not expire automatically.
+- Online payments, shipping and real-time chat are outside the current MVP scope.
+- Offer and transaction operations require a MongoDB replica set.
+- Browser-based end-to-end verification remains incomplete in the reported testing.
+- Local image storage requires persistent storage or completed cloud migration for production hosting.
+- Optional future improvements include notifications, wishlist, automatic reservation expiry and moderation tools.
+
+## 15. Developer
+
+**Devendra Chaudhari**  
+Computer Engineering Student  
+Konkan Gyanpeeth College of Engineering, Karjat
+
+Developed for the Frigga Cloud Labs Software Developer Internship assessment.
